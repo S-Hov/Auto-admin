@@ -247,6 +247,8 @@ export function analyzeQueryAccess(
             ...query,
             table,
             select: uniqueProjections,
+            ...(query.aggregates ? { aggregates: query.aggregates.map(item => item.operation === 'sum'
+                ? { ...item, field: field(item.field, "read", "select") } : item) } : {}),
             ...(joins ? { joins } : {}),
             ...(query.where ? { where: normalizeWhere(query.where) } : {}),
             ...(query.sort

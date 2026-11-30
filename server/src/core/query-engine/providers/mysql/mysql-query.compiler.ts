@@ -1,3 +1,4 @@
+import { exactDecimalSchema } from '@auto-admin/contracts/query';
 import type { QueryCompiler } from "../../contracts/query-compiler.interface";
 import type { CompiledQuery } from "../../types/compiled-query.types";
 import type {
@@ -71,7 +72,13 @@ export class MySqlCompiler implements QueryCompiler {
             select = "*";
         }
 
-        const selectSql = Array.isArray(select) ? select.join(", ") : select;
+        const selectSql = query.aggregates
+            ? query.aggregates.map((aggregate, index) => {
+                const expression = aggregate.operation === 'count'
+                    ? 'COUNT(*)' : `SUM(${MySqlCompiler.escapeIdentifier(aggregate.field)})`;
+                return `CAST(${expression} AS CHAR) AS summary_${index}`;
+            }).join(', ')
+            : Array.isArray(select) ? select.join(", ") : select;
 
         sql += `SELECT ${selectSql} FROM ${table} `;
 
@@ -125,6 +132,7 @@ export class MySqlCompiler implements QueryCompiler {
 
         const comparisonOperators: Record<ComparisonOperator, string> = {
             _eq: "=",
+            _decimal_eq: "=",
             _neq: "!=",
             _gt: ">",
             _gte: ">=",
@@ -229,6 +237,11 @@ export class MySqlCompiler implements QueryCompiler {
                         clauses.push(`${field} IS NULL`);
                     } else if (op === "_not_null") {
                         clauses.push(`${field} IS NOT NULL`);
+                    } else if (op === "_decimal_eq") {
+                        const decimal = exactDecimalSchema.parse(val);
+                        const scale = decimal.split('.')[1]?.length ?? 0;
+                        clauses.push(`${field} = CAST(? AS DECIMAL(65,${scale}))`);
+                        params.push(decimal);
                     } else if (op === "_contains") {
                         if (typeof val !== "string") {
                             throw new Error(

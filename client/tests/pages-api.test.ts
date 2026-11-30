@@ -59,10 +59,31 @@ describe('pages.update', () => {
     });
 });
 
+describe('pages.getSummaries', () => {
+    it('loads aggregated values separately with only search and configured selection IDs', async () => {
+        fetchMock.mockResolvedValue(success({ pageId: 42, revision: 3, items: [{ id: 'sum', value: '9007199254740993.01' }] }));
+        const filters = [{ filterId: 'buyer', optionId: 'capital' }];
+        const result = await pages.getSummaries(42, { search: '  Иван  ', filters });
+        const url = new URL(String(fetchMock.mock.calls[0][0]));
+        expect(url.pathname).toBe('/api/pages/42/summaries');
+        expect(Object.fromEntries(url.searchParams)).toEqual({ search: 'Иван', filters: JSON.stringify(filters) });
+        expect(result.data.items).toEqual([{ id: 'sum', value: '9007199254740993.01' }]);
+    });
+});
+
 describe('pages.getRows', () => {
     function rows(overrides = {}) {
         return { pageId: 42, revision: 3, rows: [{ total: 0 }], pagination: { limit: 25, offset: 0, hasMore: false }, ...overrides };
     }
+    it('keeps column identifiers and option values out of filter requests', async () => {
+        fetchMock.mockResolvedValue(success(rows()));
+        const filters = [{ filterId: 'buyer', optionId: 'capital' }];
+        await pages.getRows(42, { filters });
+        const url = new URL(String(fetchMock.mock.calls[0][0]));
+        expect(url.searchParams.get('filters')).toBe(JSON.stringify(filters));
+        await expect(pages.getRows(42, { filters: [{ ...filters[0], value: 'extra' }] } as never)).rejects.toThrow();
+        expect(fetchMock).toHaveBeenCalledOnce();
+    });
     it('encodes normalized search as a single URL parameter alongside pagination and sorting', async () => {
         fetchMock.mockResolvedValue(success(rows()));
         const text = 'Иван & статус=новый + 50%_ #?';

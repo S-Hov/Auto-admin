@@ -1,3 +1,6 @@
+import type { WhereClause } from '@auto-admin/contracts/query';
+import { buildPageSearchCondition } from './build-page-search-condition';
+import { pageFilterCondition } from './page-filter-condition';
 import { pageRowsQuerySchema, type PageConfig, type PageRowsQuery } from "@auto-admin/contracts/pages";
 import type { ReadQuery } from "../../../core/query-engine";
 import type { CachedSchemaCatalog } from "../../../core/schema-catalog";
@@ -20,7 +23,8 @@ export const buildPageListQuery = (config: PageConfig, catalog: CachedSchemaCata
         });
     }
     const options = parsed.data;
-    const { primary: resource, joins, resolveColumn } = resolvePageSources(config, catalog);
+    const sources = resolvePageSources(config, catalog);
+    const { primary: resource, joins, resolveColumn } = sources;
     const qualified = joins.length > 0;
 
     const catalogFields = new Map(catalog.fields.map((field) => [field.id, field]));
@@ -92,10 +96,30 @@ export const buildPageListQuery = (config: PageConfig, catalog: CachedSchemaCata
     const limit = options.limit ?? config.list.pagination.defaultPageSize;
     if (!config.list.pagination.pageSizeOptions.includes(limit)) return fail('limit');
 
+    const conditions: WhereClause[] = [];
+    const search = buildPageSearchCondition(config, catalog, options.search, sources);
+    if (search?.kind === 'where') conditions.push(search.where);
+    if (search?.kind === 'no-match') {
+        // Keep a checked column in WHERE and guarantee zero rows for either NULL state.
+        const { reference } = resolveColumn(config.search!.fields[0], 'config.search.fields.0.fieldId');
+        conditions.push({ [reference]: { _null: true, _not_null: true } });
+    }
+    for (const [index, selection] of (options.filters ?? []).entries()) {
+        const filter = config.filters?.find(item => item.id === selection.filterId);
+        if (!filter) return fail(`filters.${index}.filterId`);
+        const option = filter.options.find(item => item.id === selection.optionId);
+        if (!option) return fail(`filters.${index}.optionId`);
+        const { field, reference } = resolveColumn(filter, `filters.${index}.filterId`);
+        const condition = pageFilterCondition(option.value, field.dataType);
+        if (!condition) return fail(`filters.${index}.optionId`);
+        conditions.push({ [reference]: condition });
+    }
+
     return {
         action: 'read',
         table: `${resource.schemaName}.${resource.tableName}`,
         select,
+        ...(conditions.length ? { where: { _and: conditions } } : {}),
         ...(qualified ? { joins, qualifiedOutput: true as const } : {}),
         ...(sort.length > 0 ? { sort } : {}),
         limit,

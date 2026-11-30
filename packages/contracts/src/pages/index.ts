@@ -10,3 +10,8 @@ export * from './page-management-response.schema';
 export * from './page-resolve.schema';
 export * from './page-configure.schema';
 export * from './page-search.schema';
+export * from './page-column-reference.schema';
+export * from './page-filters.schema';
+
+export * from './field-type-category';
+export * from './page-summary.schema';

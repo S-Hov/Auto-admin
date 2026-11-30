@@ -1,3 +1,4 @@
+import { PageCriteriaEditor } from '../../features/page-configurator/PageCriteriaEditor';
 import { useEffect, useState } from 'react';
 import { useBlocker, useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -269,6 +270,7 @@ function PageEditorContent({ slug }: { slug: string }) {
                 </>}
             </div>
             {config && <div className="page-table">
+                <PageCriteriaEditor config={config} resources={resources} onChange={setConfig} />
                 <div className="page-editor__table-tools"><span>Колонки · {columns.length}</span></div>
                 {columnDialog && resource && <AddPageColumnModal config={config} primary={resource} resources={resources}
                     editingJoin={config.joins?.find(join => join.alias === columnDialog.joinAlias)}

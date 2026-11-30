@@ -89,6 +89,22 @@ describe("query access analysis", () => {
         ).toHaveLength(2);
         expect(Object.isFrozen(result.requirements.fields)).toBe(true);
     });
+    it("checks read access on a hidden aggregate column and uses a numeric parameter for exact search", () => {
+        const result = analyze({
+            ...read, select: ['orders.id'],
+            aggregates: [{ operation: 'count' }, { operation: 'sum', field: 'total' }],
+            where: { id: { _decimal_eq: '9007199254740993' } },
+        });
+        expect(result.requirements.fields).toEqual(expect.arrayContaining([
+            expect.objectContaining({ fieldId: 3, usage: 'select' }),
+            expect.objectContaining({ fieldId: 1, usage: 'where' }),
+        ]));
+        const compiled = new MySqlCompiler().compile(result.query);
+        expect(compiled.sql).toContain('SELECT CAST(COUNT(*) AS CHAR) AS summary_0, CAST(SUM(`orders`.`total`) AS CHAR) AS summary_1');
+        expect(compiled.sql).toContain('`orders`.`id` = CAST(? AS DECIMAL(65,0))');
+        expect(compiled.params[0]).toBe('9007199254740993');
+    });
+
     it("expands wildcard and sets a default result limit", () => {
         const result = analyze({ ...read, select: ["*"] });
         expect(result.query).toMatchObject({

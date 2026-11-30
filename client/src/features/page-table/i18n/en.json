@@ -12,5 +12,9 @@
     "previous": "Previous",
     "next": "Next",
     "pageNumber": "Page {{number}}",
-    "selectAll": "Select all records"
+    "selectAll": "Select all records",
+    "search": "Search table",
+    "allOptions": "All",
+    "summaries": "Summaries",
+    "loadingSummaries": "Loading summaries…"
 }

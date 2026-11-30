@@ -1,3 +1,6 @@
+import type { PageSummariesResult } from '@auto-admin/contracts/pages';
+import type { ReadQuery } from '@auto-admin/contracts/query';
+import { resolvePageSources } from './model/resolve-page-sources';
 import type { AccessPrincipal } from "../../core/access-control";
 import type { AccessControlProvider } from "../../core/access-control/contracts/access-control-provider.interface";
 import { requireSystemAdmin } from "../../core/access-control/policy/require-system-admin";
@@ -220,6 +223,42 @@ export class PageService {
             );
             return { deleted: true };
         });
+    }
+
+    async getSummaries(pageId: number, params: PageRowsQuery, principal: AccessPrincipal): Promise<PageSummariesResult> {
+        requireSystemAdmin(principal);
+        const page = await this.repository(this.database()).get(pageId);
+        if (!page) throw notFound();
+
+        const catalog = await schemaCatalogService.getAuthorizationCatalog();
+        const { config } = page;
+        const { resolveColumn } = resolvePageSources(config, catalog);
+        const definitions = config.summaries ?? [];
+        const items: PageSummariesResult['items'] = [];
+        for (const scope of ['all', 'filtered'] as const) {
+            const group = definitions.filter(item => item.scope === scope);
+            if (!group.length) continue;
+            const { table, select, joins, where } = buildPageListQuery(config, catalog,
+                scope === 'all' ? { offset: 0 } : { offset: 0, search: params.search, filters: params.filters });
+            const aggregates: ReadQuery['aggregates'] = group.map(item => item.operation === 'count'
+                ? { operation: 'count' }
+                : { operation: 'sum', field: resolveColumn(item, 'config.summaries').reference });
+            const result = await queryEngineService.execute<Record<string, string | null>>(
+                { action: 'read', table, select, joins, where, qualifiedOutput: joins ? true : undefined, aggregates, limit: 1 },
+                principal,
+            );
+            const row = result.rows[0];
+            if (!row) throw new Error('Missing aggregate query result');
+            group.forEach((item, index) => {
+                const value = row[`summary_${index}`];
+                if (typeof value !== 'string' && (value !== null || item.operation === 'count')) {
+                    throw new Error('Unexpected aggregate result');
+                }
+                items.push({ id: item.id, value });
+            });
+        }
+
+        return { pageId, revision: page.revision, items };
     }
 
     async getRows(pageId: number, params: PageRowsQuery, principal: AccessPrincipal): Promise<PageRowsResult> {

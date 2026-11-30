@@ -1,11 +1,11 @@
-import type { PageConfig, PageField } from '@auto-admin/contracts/pages';
+import type { PageConfig, PageColumnSelection } from '@auto-admin/contracts/pages';
 import type { JoinClause } from '@auto-admin/contracts/query';
 import { ERROR_CODES, type ErrorCode } from '@auto-admin/contracts/common';
 import type { CachedSchemaCatalog } from '../../../core/schema-catalog';
 import { isNumericFieldType, isTextFieldType } from '../../../core/schema-catalog/types/field-type-category';
 import { badRequest } from '../../../shared/api/errors/error-helpers';
 
-export function resolvePageSources(config: PageConfig, catalog: CachedSchemaCatalog) {
+export function resolvePageSources(config: Pick<PageConfig, 'source' | 'joins'>, catalog: CachedSchemaCatalog) {
     const invalid = (field: string, code: ErrorCode): never => {
         throw badRequest(ERROR_CODES.COMMON_VALIDATION_FAILED, { details: [{ field, code }] });
     };
@@ -51,7 +51,7 @@ export function resolvePageSources(config: PageConfig, catalog: CachedSchemaCata
         return { table: `${joined.schemaName}.${joined.tableName}`, alias: join.alias, type: join.type, on: Object.fromEntries(pairs) };
     });
 
-    function resolveColumn(pageField: PageField, path: string) {
+    function resolveColumn(pageField: PageColumnSelection, path: string) {
         const qualifier = pageField.column?.split('.')[0] ?? primary.tableName;
         const binding = bindings.get(qualifier);
         if (!binding) return invalid(path, ERROR_CODES.PAGE_RESOURCE_UNAVAILABLE);

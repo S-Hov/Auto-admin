@@ -100,9 +100,16 @@ const scalarSchema = z.union([
 ]);
 const dataValueSchema = z.union([scalarSchema, z.null()]);
 
+// MySQL DECIMAL permits up to 65 digits, of which at most 30 are fractional.
+export const exactDecimalSchema = z.string().max(67).regex(/^-?\d+(?:\.\d+)?$/).refine(value => {
+    const [whole, fraction = ''] = value.replace(/^-/, '').split('.');
+    return fraction.length <= 30 && whole.length + fraction.length <= 65;
+});
+
 export const fieldConditionSchema = z
     .strictObject({
         _eq: scalarSchema.optional(),
+        _decimal_eq: exactDecimalSchema.optional(),
         _neq: scalarSchema.optional(),
         _gt: scalarSchema.optional(),
         _gte: scalarSchema.optional(),
@@ -177,6 +184,10 @@ export const readQuerySchema = z
             .max(MAX_ARRAY_ITEMS),
         where: whereSchema.optional(),
         qualifiedOutput: z.literal(true).optional(),
+        aggregates: z.array(z.discriminatedUnion('operation', [
+            z.strictObject({ operation: z.literal('count') }),
+            z.strictObject({ operation: z.literal('sum'), field: identifierSchema }),
+        ])).min(1).max(10).optional(),
         joins: z
             .array(
                 z.strictObject({
@@ -208,6 +219,8 @@ export const readQuerySchema = z
     .refine(
         (query) => query.offset === undefined || query.limit !== undefined,
         "OFFSET requires LIMIT",
+    ).refine(query => !query.aggregates || (!query.sort && query.offset === undefined),
+        "Aggregate queries do not support sorting or offsets",
     );
 
 export const createQuerySchema = z.strictObject({

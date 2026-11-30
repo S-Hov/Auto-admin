@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { catalog as makeCatalog, field } from '../../../../tests/fixtures/access.fixture';
 import { createReadonlyCatalog } from '../../../core/schema-catalog/cache/schema-catalog.cache';
-import type { PageConfig } from '@auto-admin/contracts/pages';
+import { pageConfigSchema, type PageConfig } from '@auto-admin/contracts/pages';
 import { parseUnifiedQuery } from '../../../core/query-engine/schema/query.schema';
 import { buildPageListQuery } from './build-page-list-query';
 import { analyzeQueryAccess } from '../../../core/query-engine/access/query-access.analyzer';
@@ -40,6 +40,53 @@ function fixture() {
 }
 
 describe('buildPageListQuery', () => {
+    it('searches hidden columns from two aliases and ANDs a configured JOIN filter', () => {
+        const { config, catalog } = fixture();
+        catalog.fields.push(field(201, 2, 'id'), field(202, 2, 'name', { dataType: 'varchar' }));
+        config.joins = ['buyer', 'seller'].map(alias => ({
+            alias, resourceId: 2, type: 'LEFT', on: [{ leftFieldId: 102, rightFieldId: 201 }],
+        }));
+        config.search = { fields: [
+            { fieldId: 202, column: 'buyer.name', mode: 'contains' },
+            { fieldId: 202, column: 'seller.name', mode: 'startsWith' },
+        ] };
+        config.filters = [{ id: 'buyer', label: 'Buyer', fieldId: 202, column: 'buyer.name',
+            options: [{ id: 'empty', label: 'Empty', value: '' }, { id: 'missing', label: 'Missing', value: null }] }];
+        const cached = createReadonlyCatalog(catalog);
+        const query = buildPageListQuery(pageConfigSchema.parse(config), cached, {
+            offset: 0, search: 'A%_', filters: [{ filterId: 'buyer', optionId: 'empty' }],
+        });
+        const analyzed = analyzeQueryAccess(parseUnifiedQuery(query), cached);
+        const compiled = new MySqlCompiler().compile(analyzed.query);
+        expect(query.select).toEqual(['orders.created_at', 'orders.total_amount']);
+        expect(query.where).toEqual({ _and: [{ _or: [
+            { 'buyer.name': { _contains: 'A%_' } },
+            { 'seller.name': { _starts_with: 'A%_' } },
+        ] }, { 'buyer.name': { _eq: '' } }] });
+        expect(compiled.params.slice(0, 3)).toEqual(['%A!%!_%', 'A!%!_%', '']);
+        expect(analyzed.requirements.fields).toEqual(expect.arrayContaining([
+            expect.objectContaining({ fieldId: 202, usage: 'where' }),
+        ]));
+        expect(buildPageListQuery(config, cached, { offset: 0, filters: [{ filterId: 'buyer', optionId: 'missing' }] }).where)
+            .toEqual({ _and: [{ 'buyer.name': { _null: true } }] });
+        expect(() => buildPageListQuery(config, cached, {
+            offset: 0, filters: [{ filterId: 'buyer', optionId: 'unknown' }],
+        })).toThrowError(expect.objectContaining({ status: 400 }));
+        config.search.fields[0].column = 'unknown.name';
+        expect(() => buildPageListQuery(config, cached, { offset: 0, search: 'A' })).toThrowError(expect.objectContaining({
+            details: [{ field: 'config.search.fields.0.fieldId', code: 'PAGE.RESOURCE_UNAVAILABLE' }],
+        }));
+    });
+
+    it('compiles a contradictory WHERE when numeric search cannot match', () => {
+        const { config, catalog } = fixture();
+        config.search = { fields: [{ fieldId: 101, mode: 'exact' }] };
+        const cached = createReadonlyCatalog(catalog);
+        const query = buildPageListQuery(config, cached, { offset: 0, search: '42abc' });
+        expect(new MySqlCompiler().compile(parseUnifiedQuery(query)).sql)
+            .toContain('`orders`.`id` IS NULL AND `orders`.`id` IS NOT NULL');
+    });
+
     it('carries qualified columns through access analysis, SQL aliases and page rows', () => {
         const { config, catalog } = fixture();
         catalog.fields.push(field(201, 2, 'id'));

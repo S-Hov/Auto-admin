@@ -12,5 +12,9 @@
     "previous": "Назад",
     "next": "Вперёд",
     "pageNumber": "Страница {{number}}",
-    "selectAll": "Выбрать все записи"
+    "selectAll": "Выбрать все записи",
+    "search": "Поиск по таблице",
+    "allOptions": "Все",
+    "summaries": "Итоги",
+    "loadingSummaries": "Загрузка итогов…"
 }

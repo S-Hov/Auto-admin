@@ -5,6 +5,8 @@ import type { CachedSchemaCatalog } from "../../../core/schema-catalog";
 import { isTextFieldType } from "../../../core/schema-catalog/types/field-type-category";
 import { badRequest } from "../../../shared/api/errors/error-helpers";
 import { isPageSearchCompatible } from "../schema/page-search-compatibility";
+import { numericSearchCondition } from "./numeric-search-condition";
+import { resolvePageSources } from "./resolve-page-sources";
 
 type PageSearchCondition =
     | { kind: "where"; where: WhereClause }
@@ -25,61 +27,26 @@ function invalidSearch(
     });
 }
 
-/** Builds text conditions from normalized input. Numeric exact is added before wiring this into rows. */
 export function buildPageSearchCondition(
-    config: Pick<PageConfig, "source" | "search">,
+    config: Pick<PageConfig, "source" | "search" | "joins">,
     catalog: CachedSchemaCatalog,
     searchText?: string,
+    sources = searchText ? resolvePageSources(config, catalog) : undefined,
 ): PageSearchCondition | undefined {
-    if (!searchText) return undefined;
+    if (!searchText || !sources) return undefined;
     if (!config.search) return invalidSearch("search");
 
-    const resource = catalog.resources.find(
-        (item) => item.id === config.source.resourceId,
-    );
-    if (
-        !resource ||
-        resource.state !== "present" ||
-        resource.isServiceTable ||
-        resource.schemaName !== catalog.schemaName
-    ) {
-        return invalidSearch(
-            "config.source.resourceId",
-            ERROR_CODES.PAGE_RESOURCE_UNAVAILABLE,
-        );
-    }
-
-    const catalogFields = new Map(
-        catalog.fields.map((field) => [field.id, field]),
-    );
     const conditions: WhereClause[] = [];
     for (const [index, searchField] of config.search.fields.entries()) {
         const path = `config.search.fields.${index}`;
-        const catalogField = catalogFields.get(searchField.fieldId);
-        if (!catalogField || catalogField.state !== "present") {
-            return invalidSearch(
-                `${path}.fieldId`,
-                ERROR_CODES.PAGE_FIELD_UNAVAILABLE,
-            );
+        const { field, reference } = sources.resolveColumn(searchField, `${path}.fieldId`);
+        if (!isPageSearchCompatible(searchField, field)) {
+            return invalidSearch(`${path}.mode`, ERROR_CODES.PAGE_SEARCH_INCOMPATIBLE);
         }
-        if (catalogField.resourceId !== resource.id) {
-            return invalidSearch(
-                `${path}.fieldId`,
-                ERROR_CODES.PAGE_FIELD_RESOURCE_MISMATCH,
-            );
-        }
-        if (!isPageSearchCompatible(searchField, catalogField)) {
-            return invalidSearch(
-                `${path}.mode`,
-                ERROR_CODES.PAGE_SEARCH_INCOMPATIBLE,
-            );
-        }
-        if (!isTextFieldType(catalogField.dataType)) continue;
-
-        const reference = `${resource.tableName}.${catalogField.name}`;
-        conditions.push({
-            [reference]: { [textOperators[searchField.mode]]: searchText },
-        });
+        const condition = isTextFieldType(field.dataType)
+            ? { [textOperators[searchField.mode]]: searchText }
+            : numericSearchCondition(searchText, field.dataType);
+        if (condition) conditions.push({ [reference]: condition });
     }
 
     return conditions.length === 0

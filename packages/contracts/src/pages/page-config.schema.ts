@@ -1,5 +1,8 @@
 import { z } from 'zod';
+import { pageColumnSelectionSchema } from './page-column-reference.schema';
+import { pageFiltersSchema } from './page-filters.schema';
 import { pageSearchSchema } from './page-search.schema';
+import { pageSummariesSchema } from './page-summary.schema';
 
 export const PAGE_CONFIG_LIMITS = {
     fields: 100,
@@ -13,7 +16,6 @@ export const PAGE_CONFIG_LIMITS = {
 const catalogIdSchema = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 const elementIdSchema = z.string().min(1).max(64).regex(/^[a-zA-Z][a-zA-Z0-9_-]*$/);
 const labelSchema = z.string().trim().min(1).max(100);
-export const pageColumnReferenceSchema = z.string().regex(/^[^.`\x00*]{1,64}\.[^.`\x00*]{1,64}$/);
 
 export const PAGE_JOIN_TYPES = ['LEFT', 'INNER', 'RIGHT'] as const;
 export const PAGE_JOIN_LIMIT = 5;
@@ -41,10 +43,9 @@ export const pageFieldDisplaySchema = z.discriminatedUnion('type', [
 
 export const pageFieldSchema = z.strictObject({
     id: elementIdSchema,
-    fieldId: catalogIdSchema,
+    ...pageColumnSelectionSchema.shape,
     label: labelSchema,
     display: pageFieldDisplaySchema,
-    column: pageColumnReferenceSchema.optional(),
     emptyText: z.string().max(100).optional(),
 });
 
@@ -90,6 +91,8 @@ export const pageConfigSchema = z.strictObject({
     list: pageListSchema,
     detail: pageDetailSchema.optional(),
     search: pageSearchSchema.optional(),
+    filters: pageFiltersSchema.optional(),
+    summaries: pageSummariesSchema.optional(),
     joins: z.array(pageJoinSchema).max(PAGE_JOIN_LIMIT).optional(),
 }).superRefine((config, ctx) => {
     const issue = (path: (string | number)[], message: string) => {

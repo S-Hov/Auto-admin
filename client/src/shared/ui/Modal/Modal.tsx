@@ -9,9 +9,10 @@ interface ModalProps {
     title: string;
     children: ReactNode;
     hideHeader?: boolean;
+    className?: string;
 }
 
-const Modal = ({ open, onClose, title, children, hideHeader = false }: ModalProps) => {
+const Modal = ({ open, onClose, title, children, hideHeader = false, className = '' }: ModalProps) => {
     const dialogRef = useRef<HTMLDialogElement>(null);
     const titleId = useId();
 
@@ -40,7 +41,7 @@ const Modal = ({ open, onClose, title, children, hideHeader = false }: ModalProp
 
     return (
         <dialog
-            className={`modal${hideHeader ? ' modal--without-header' : ''}`}
+            className={`modal${hideHeader ? ' modal--without-header' : ''}${className ? ` ${className}` : ''}`}
             ref={dialogRef}
             aria-labelledby={hideHeader ? undefined : titleId}
             aria-label={hideHeader ? title : undefined}

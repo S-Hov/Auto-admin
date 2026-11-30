@@ -646,3 +646,35 @@ describe('PageService.create: audit transaction boundary', () => {
         await expect(h.service.create(pageData(), admin)).rejects.toBe(error);
     });
 });
+
+describe('PageService.getSummaries', () => {
+    it('batches cards by scope without applying pagination and preserves NULL sums', async () => {
+        vi.spyOn(schemaCatalogService, 'getAuthorizationCatalog').mockResolvedValue(pageCatalog());
+        const execute = vi.spyOn(queryEngineService, 'execute')
+            .mockResolvedValueOnce({ rows: [{ summary_0: '9007199254740993' }], affectedRows: 1, insertId: null })
+            .mockResolvedValueOnce({ rows: [{ summary_0: '0', summary_1: null }], affectedRows: 1, insertId: null });
+        const h = harness();
+        const page = { ...pageData(), pageId: 42, revision: 7 };
+        const fieldId = page.config.fields[0].fieldId;
+        page.config.search = { fields: [{ fieldId, mode: 'exact' }] };
+        page.config.summaries = [
+            { id: 'all', label: 'All', operation: 'count', scope: 'all' },
+            { id: 'count', label: 'Count', operation: 'count', scope: 'filtered' },
+            { id: 'sum', label: 'Sum', operation: 'sum', fieldId, scope: 'filtered' },
+        ];
+        h.repo.get.mockResolvedValue(page);
+        await expect(h.service.getSummaries(42, { offset: 100, limit: 25, search: '42' }, admin)).resolves.toEqual({
+            pageId: 42, revision: 7, items: [
+                { id: 'all', value: '9007199254740993' }, { id: 'count', value: '0' }, { id: 'sum', value: null },
+            ],
+        });
+        expect(execute.mock.calls[0][0]).toMatchObject({ where: undefined, limit: 1 });
+        expect(execute.mock.calls[1][0]).toMatchObject({
+            where: { _and: [{ _or: [{ 'orders.total': { _decimal_eq: '42' } }] }] }, limit: 1,
+        });
+        for (const [query] of execute.mock.calls) {
+            expect(query).not.toHaveProperty('offset');
+            expect(query).not.toHaveProperty('sort');
+        }
+    });
+});

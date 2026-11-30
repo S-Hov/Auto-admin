@@ -1,3 +1,4 @@
+import { pageFilterSelectionsSchema } from './page-filters.schema';
 import z from "zod";
 import { PAGE_CONFIG_LIMITS } from "./page-config.schema";
 
@@ -13,6 +14,7 @@ export const pageRowsQuerySchema = z.strictObject({
         field: z.string().min(1).max(64),
         direction: z.enum(['asc', 'desc']),
     }).optional(),
+    filters: pageFilterSelectionsSchema.optional(),
     search: z.string().trim().max(PAGE_ROWS_QUERY_LIMITS.maxSearchLength).optional(),
 });
 

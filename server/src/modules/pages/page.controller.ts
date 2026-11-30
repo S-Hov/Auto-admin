@@ -15,6 +15,12 @@ export const getPageBySlugController = asyncHandler(async (req, res) => {
     return ok(res, undefined, await pageService.getBySlug(slug, req.auth!));
 });
 
+export const getPageSummariesController = asyncHandler(async (req, res) => {
+    const { id } = res.locals.validatedParams as GetPageReqData;
+    const query = res.locals.validatedQuery as PageRowsQuery;
+    return ok(res, undefined, await pageService.getSummaries(id, query, req.auth!));
+});
+
 export const getPageRowsController = asyncHandler(async (req, res) => {
     const { id } = res.locals.validatedParams as GetPageReqData;
     const query = res.locals.validatedQuery as PageRowsQuery;

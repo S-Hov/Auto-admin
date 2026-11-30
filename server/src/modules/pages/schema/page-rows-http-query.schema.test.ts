@@ -2,6 +2,14 @@ import { pageRowsHttpQuerySchema } from '@auto-admin/contracts/pages';
 import { describe, expect, it } from 'vitest';
 
 describe('pageRowsHttpQuerySchema', () => {
+    it('decodes only known filter selection parameters', () => {
+        const filters = [{ filterId: 'buyer', optionId: 'capital' }];
+        expect(pageRowsHttpQuerySchema.parse({ filters: JSON.stringify(filters) })).toEqual({ offset: 0, filters });
+        for (const invalid of ['invalid', 'null', JSON.stringify([...filters, ...filters]),
+            JSON.stringify([{ ...filters[0], value: 'injected' }])]) {
+            expect(pageRowsHttpQuerySchema.safeParse({ filters: invalid }).success).toBe(false);
+        }
+    });
     it('passes normalized search through the transform together with pagination and sorting', () => {
         expect(pageRowsHttpQuerySchema.parse({
             search: '  Иван & 50%_  ', limit: '25', offset: '50', sortField: 'total', sortDirection: 'desc',

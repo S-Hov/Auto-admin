@@ -52,6 +52,25 @@ describe('buildPageSearchCondition', () => {
         }).where).toEqual(where);
     });
 
+    it.each([
+        ['int', '0', '0'],
+        ['bigint', '9007199254740993', '9007199254740993'],
+        ['decimal', '9007199254740993.00000000000000000001', '9007199254740993.00000000000000000001'],
+    ])('preserves exact %s input %s', (dataType, input, value) => {
+        const { config, catalog } = fixture();
+        catalog.fields[3].dataType = dataType;
+        config.search = { fields: [{ fieldId: 104, mode: 'exact' }] };
+        expect(buildPageSearchCondition(config, catalog, input)).toEqual({
+            kind: 'where', where: { _or: [{ 'orders.id': { _decimal_eq: value } }] },
+        });
+    });
+
+    it.each(['0x2a', '42.5', '42abc'])('skips invalid integer %s', input => {
+        const { config, catalog } = fixture();
+        config.search = { fields: [{ fieldId: 104, mode: 'exact' }] };
+        expect(buildPageSearchCondition(config, catalog, input)).toEqual({ kind: 'no-match' });
+    });
+
     it('reports no match when nonempty text has no applicable condition', () => {
         const { config, catalog } = fixture();
         config.search = { fields: [{ fieldId: 104, mode: 'exact' }] };

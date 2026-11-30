@@ -1,3 +1,5 @@
+import { isNumericFieldType } from '@auto-admin/contracts/pages';
+import { pageFilterCondition } from '../model/page-filter-condition';
 import type { CachedSchemaCatalog } from "../../../core/schema-catalog";
 import { badRequest } from "../../../shared/api/errors/error-helpers";
 import { ERROR_CODES, type ErrorCode, type FieldValidationError } from "@auto-admin/contracts/common";
@@ -26,11 +28,31 @@ export const validatePageConfigAgainstCatalog = (
         }
     });
 
+    const searchReferences = new Set<string>();
     config.search?.fields.forEach((searchField, index) => {
-        const field = requireField(searchField.fieldId, `config.search.fields.${index}.fieldId`);
+        const path = `config.search.fields.${index}.fieldId`;
+        const { field, reference } = sources.resolveColumn(searchField, path);
+        if (searchReferences.has(reference)) invalidConfig(path, ERROR_CODES.VALIDATION_INVALID_VALUE);
+        searchReferences.add(reference);
         if (!isPageSearchCompatible(searchField, field)) {
             invalidConfig(`config.search.fields.${index}.mode`, ERROR_CODES.PAGE_SEARCH_INCOMPATIBLE);
         }
+    });
+
+    config.filters?.forEach((filter, index) => {
+        const { field } = sources.resolveColumn(filter, `config.filters.${index}.fieldId`);
+        filter.options.forEach((option, optionIndex) => {
+            if (!pageFilterCondition(option.value, field.dataType)) {
+                invalidConfig(`config.filters.${index}.options.${optionIndex}.value`, ERROR_CODES.VALIDATION_INVALID_VALUE);
+            }
+        });
+    });
+
+    config.summaries?.forEach((summary, index) => {
+        if (summary.operation === 'count') return;
+        const path = `config.summaries.${index}.fieldId`;
+        const { field } = sources.resolveColumn(summary, path);
+        if (!isNumericFieldType(field.dataType)) invalidConfig(path, ERROR_CODES.VALIDATION_INVALID_VALUE);
     });
 
     const recordKey = config.source.recordKey;

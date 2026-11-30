@@ -1,3 +1,4 @@
+import { pageSummariesResponseSchema } from '@auto-admin/contracts/pages';
 import { pageDataSchema, pageResponseSchema, pageRowsQuerySchema, pageRowsResponseSchema, type PageRowsParams } from "@auto-admin/contracts/pages";
 import { apiClient, ApiContractError } from "../apiClient";
 import { configureMenuPageSchema, pageListQuerySchema, pageListResponseSchema, pageResolveParamsSchema, pageSaveResponseSchema, type ConfigureMenuPageData } from '@auto-admin/contracts/pages';
@@ -40,6 +41,17 @@ export const pages = {
 
         return response;
     },
+    async getSummaries(pageId: number, params: Pick<PageRowsParams, 'search' | 'filters'>, options?: { signal?: AbortSignal }) {
+        const id = pageDataSchema.shape.pageId.parse(pageId);
+        const query = pageRowsQuerySchema.parse(params);
+        const searchParams = new URLSearchParams();
+        if (query.search) searchParams.set('search', query.search);
+        if (query.filters) searchParams.set('filters', JSON.stringify(query.filters));
+        const response = await apiClient(`/pages/${id}/summaries?${searchParams}`, pageSummariesResponseSchema,
+            { method: 'GET', signal: options?.signal });
+        if (response.data.pageId !== id) throw new ApiContractError(200);
+        return response;
+    },
     async getRows(pageId: number, params: PageRowsParams = {}, options?: { signal?: AbortSignal }) {
         const validId = pageDataSchema.shape.pageId.parse(pageId);
         const query = pageRowsQuerySchema.parse(params);
@@ -50,6 +62,7 @@ export const pages = {
             searchParams.set('sortDirection', query.sort.direction);
         }
         if (query.search) searchParams.set('search', query.search);
+        if (query.filters) searchParams.set('filters', JSON.stringify(query.filters));
 
         const response = await apiClient(`/pages/${validId}/rows?${searchParams}`, pageRowsResponseSchema, {
             method: 'GET', signal: options?.signal,
